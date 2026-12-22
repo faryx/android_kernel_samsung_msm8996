@@ -187,10 +187,8 @@ static inline int jump_label_apply_nops(struct module *mod)
 	return 0;
 }
 
-#define STATIC_KEY_INIT_TRUE ((struct static_key) \
-		{ .enabled = ATOMIC_INIT(1) })
-#define STATIC_KEY_INIT_FALSE ((struct static_key) \
-		{ .enabled = ATOMIC_INIT(0) })
+#define STATIC_KEY_INIT_TRUE { .enabled = ATOMIC_INIT(1) }
+#define STATIC_KEY_INIT_FALSE { .enabled = ATOMIC_INIT(0) }
 
 #endif	/* HAVE_JUMP_LABEL */
 
@@ -222,4 +220,47 @@ static inline void static_key_disable(struct static_key *key)
 		static_key_slow_dec(key);
 }
 
+#ifndef DEFINE_STATIC_KEY_TRUE
+struct static_key_true {
+	struct static_key key;
+};
+
+struct static_key_false {
+	struct static_key key;
+};
+
+#define STATIC_KEY_TRUE_INIT  { .key = STATIC_KEY_INIT_TRUE }
+#define STATIC_KEY_FALSE_INIT { .key = STATIC_KEY_INIT_FALSE }
+
+#define DEFINE_STATIC_KEY_TRUE(name)	\
+	struct static_key_true name = STATIC_KEY_TRUE_INIT
+#define DEFINE_STATIC_KEY_FALSE(name)	\
+	struct static_key_false name = STATIC_KEY_FALSE_INIT
+
+#define static_branch_likely(x)						\
+({									\
+	bool branch;							\
+	if (__builtin_types_compatible_p(typeof(*(x)), struct static_key_true)) \
+		branch = static_key_true(&(x)->key);			\
+	else								\
+		branch = static_key_false(&(x)->key);			\
+	likely(branch);							\
+})
+
+#define static_branch_unlikely(x)					\
+({									\
+	bool branch;							\
+	if (__builtin_types_compatible_p(typeof(*(x)), struct static_key_true)) \
+		branch = static_key_true(&(x)->key);			\
+	else								\
+		branch = static_key_false(&(x)->key);			\
+	unlikely(branch);						\
+})
+
+#define static_branch_enable(x)		static_key_enable(&(x)->key)
+#define static_branch_disable(x)	static_key_disable(&(x)->key)
+#define static_branch_enabled(x)	static_key_enabled(&(x)->key)
+#endif
+
 #endif	/* _LINUX_JUMP_LABEL_H */
+

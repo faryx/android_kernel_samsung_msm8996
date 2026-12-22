@@ -324,9 +324,11 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
 	return error;
 }
 
-#ifdef CONFIG_KSU_MANUAL_HOOK
-__attribute__((hot))
-extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user,
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+extern struct static_key_true ksu_su_compat_enabled;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_faccessat(int *dfd, struct filename **filename,
 				int *mode, int *flags);
 #endif
 
@@ -345,8 +347,9 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 	int res;
 	unsigned int lookup_flags = LOOKUP_FOLLOW;
 
-#ifdef CONFIG_KSU_MANUAL_HOOK
-	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+#ifdef CONFIG_KSU_SUSFS
+	bool susfs_su_redirect = false;
+	char susfs_kpath[32] = { 0 };
 #endif
 
 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
@@ -371,7 +374,27 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 
 	old_cred = override_creds(override_cred);
 retry:
+#ifdef CONFIG_KSU_SUSFS
+	if (!susfs_su_redirect &&
+	    unlikely(!susfs_is_current_proc_no_su()) &&
+	    static_branch_likely(&ksu_su_compat_enabled) &&
+	    unlikely(__ksu_is_allow_uid_for_current(current_uid().val))) {
+		if (strncpy_from_user(susfs_kpath, filename, sizeof(susfs_kpath) - 1) > 0 &&
+		    unlikely(!strcmp(susfs_kpath, "/system/bin/su"))) {
+			struct filename fname = { .name = susfs_kpath };
+			struct filename *fname_ptr = &fname;
+			ksu_handle_faccessat(&dfd, &fname_ptr, &mode, NULL);
+			if (unlikely(!strcmp(susfs_kpath, "/system/bin/sh")))
+				susfs_su_redirect = true;
+		}
+	}
+	if (unlikely(susfs_su_redirect))
+		res = kern_path(susfs_kpath, lookup_flags, &path);
+	else
+		res = user_path_at(dfd, filename, lookup_flags, &path);
+#else
 	res = user_path_at(dfd, filename, lookup_flags, &path);
+#endif
 	if (res)
 		goto out;
 

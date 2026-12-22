@@ -1683,11 +1683,13 @@ static int gpmu_set_level(struct adreno_device *adreno_dev, unsigned int val)
 
 	do {
 		kgsl_regread(KGSL_DEVICE(adreno_dev), A5XX_GPMU_GPMU_VOLTAGE, &reg);
-		if (reg & 0x80000000)
-			pr_err("GPMU pre powerlevel failed retrying... : %08x\n", val);
 	} while ((reg & 0x80000000) && retry--);
 
-	return (reg & 0x80000000) ? -ETIMEDOUT : 0;
+	if (reg & 0x80000000) {
+		pr_err_ratelimited("GPMU pre powerlevel timed out : %08x\n", val);
+		return -ETIMEDOUT;
+	}
+	return 0;
 }
 
 /*

@@ -191,9 +191,9 @@ static void nlmsg_set_getlink_perm(u32 perm)
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(nlmsg_route_perms); i++) {
-		if (nlmsg_route_perms[i].nlmsg_type == RTM_GETLINK) {
+		if (nlmsg_route_perms[i].nlmsg_type == RTM_GETLINK ||
+		    nlmsg_route_perms[i].nlmsg_type == RTM_GETNEIGH) {
 			nlmsg_route_perms[i].perm = perm;
-			break;
 		}
 	}
 }
